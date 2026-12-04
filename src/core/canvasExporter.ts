@@ -102,6 +102,25 @@ interface PositionedCard {
   captionH: number;
   totalH: number;
   showCaption: boolean;
+  effectiveCaption: string;
+  effectiveAssetId: string | null;
+  isImageHiddenWithoutAlt: boolean;
+}
+
+function resolveCardDisplay(item: TierItem): {
+  effectiveAssetId: string | null;
+  isImageHiddenWithoutAlt: boolean;
+  effectiveCaption: string;
+} {
+  const isRevealed = Boolean(item.revealed);
+  const hideImg = Boolean(item.hideImage) && !isRevealed;
+  const hideCap = Boolean(item.hideCaption) && !isRevealed;
+
+  return {
+    effectiveAssetId: hideImg ? item.altAssetId ?? null : item.assetId,
+    isImageHiddenWithoutAlt: hideImg && !item.altAssetId,
+    effectiveCaption: hideCap ? (item.altCaption ?? '???') : item.caption,
+  };
 }
 
 interface ComputedTierLayout {
@@ -167,8 +186,9 @@ function measureTierRowHeight(
     if (!item) continue;
     const cardW = (item.customWidth ?? app.defaultCardWidth) * scale;
     const cardImgH = (item.customHeight ?? app.defaultCardHeight) * scale;
+    const { effectiveCaption } = resolveCardDisplay(item);
     const showCap =
-      (item.showCaption ?? app.captionsEnabled) && item.caption.trim().length > 0;
+      (item.showCaption ?? app.captionsEnabled) && effectiveCaption.trim().length > 0;
     const capH = showCap && !isOverlay ? captionBarHeight : 0;
     const cardTotalH = cardImgH + capH;
 
@@ -232,8 +252,10 @@ export async function renderTierListToCanvas(
       if (!item) continue;
       const cardW = (item.customWidth ?? app.defaultCardWidth) * scale;
       const imgH = (item.customHeight ?? app.defaultCardHeight) * scale;
+      const { effectiveAssetId, isImageHiddenWithoutAlt, effectiveCaption } =
+        resolveCardDisplay(item);
       const showCaption =
-        (item.showCaption ?? app.captionsEnabled) && item.caption.trim().length > 0;
+        (item.showCaption ?? app.captionsEnabled) && effectiveCaption.trim().length > 0;
       const captionH = showCaption ? captionBarHeight : 0;
       const totalH = isOverlay ? imgH : imgH + captionH;
 
@@ -252,6 +274,9 @@ export async function renderTierListToCanvas(
         captionH,
         totalH,
         showCaption,
+        effectiveCaption,
+        effectiveAssetId,
+        isImageHiddenWithoutAlt,
       });
 
       curX += cardW + itemGap;
@@ -277,11 +302,13 @@ export async function renderTierListToCanvas(
     tiers.length > 0 ? cursorY - tierGap + outerPad : Math.round(targetWidth * 0.45)
   );
 
-  // Preload all referenced original images in parallel
+  // Preload all referenced original/alternative images in parallel
   const uniqueAssetIds = new Set<string>();
   for (const layout of layouts) {
     for (const card of layout.cards) {
-      uniqueAssetIds.add(card.item.assetId);
+      if (card.effectiveAssetId) {
+        uniqueAssetIds.add(card.effectiveAssetId);
+      }
     }
   }
   const loadedImages = new Map<string, HTMLImageElement | null>();
@@ -380,17 +407,25 @@ export async function renderTierListToCanvas(
 
     // Cards inside Tier Row
     for (const card of layout.cards) {
-      const img = loadedImages.get(card.item.assetId) ?? null;
+      const img = card.effectiveAssetId
+        ? loadedImages.get(card.effectiveAssetId) ?? null
+        : null;
 
       ctx.save();
       drawRoundedRectPath(ctx, card.x, card.y, card.w, card.totalH, cardRadius);
       ctx.clip();
 
-      // Card base background (visible under 'contain' or while loading)
-      ctx.fillStyle = '#0B0D11';
+      // Card base background (visible under 'contain', hidden placeholder, or while loading)
+      ctx.fillStyle = card.isImageHiddenWithoutAlt ? '#131722' : '#0B0D11';
       ctx.fillRect(card.x, card.y, card.w, card.imgH);
 
-      if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
+      if (card.isImageHiddenWithoutAlt) {
+        ctx.fillStyle = 'rgba(148, 163, 184, 0.45)';
+        ctx.font = `700 ${Math.round(Math.min(card.w, card.imgH) * 0.34)}px "Plus Jakarta Sans", system-ui, sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('?', card.x + card.w / 2, card.y + card.imgH / 2);
+      } else if (img && img.naturalWidth > 0 && img.naturalHeight > 0) {
         const iw = img.naturalWidth;
         const ih = img.naturalHeight;
         const targetRatio = card.w / card.imgH;
@@ -440,7 +475,7 @@ export async function renderTierListToCanvas(
         ctx.textBaseline = 'middle';
         const capLines = wrapTextLines(
           ctx,
-          card.item.caption,
+          card.effectiveCaption,
           Math.max(16, card.w - 10 * scale),
           1
         );

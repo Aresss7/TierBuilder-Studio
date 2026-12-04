@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ImageOff } from 'lucide-react';
+import { EyeOff, ImageOff } from 'lucide-react';
 import type { AppearanceConfig, TierItem } from '../core/types';
 
 function hexToRgbaCss(hex: string, opacityPercent: number): string {
@@ -25,12 +25,14 @@ interface TierCardProps {
   containerId: string;
   index: number;
   thumbUrl: string;
+  altThumbUrl?: string;
   appearance: AppearanceConfig;
   selected: boolean;
   overrideSize?: number; // Used inside UnrankedPool
   hideCustomSizeBadge?: boolean;
   onSelect: (itemId: string) => void;
   onUpdateCaption: (itemId: string, caption: string) => void;
+  onToggleReveal?: (itemId: string) => void;
   onContextMenu: (e: React.MouseEvent, itemId: string, containerId: string) => void;
   onDragStartItem: (
     e: React.DragEvent,
@@ -51,11 +53,13 @@ export const TierCard: React.FC<TierCardProps> = React.memo(
     containerId,
     index,
     thumbUrl,
+    altThumbUrl,
     appearance,
     selected,
     overrideSize,
     onSelect,
     onUpdateCaption,
+    onToggleReveal,
     onContextMenu,
     onDragStartItem,
     onDragEndItem,
@@ -67,13 +71,103 @@ export const TierCard: React.FC<TierCardProps> = React.memo(
     const [dropEdge, setDropEdge] = useState<'left' | 'right' | null>(null);
     const inputRef = useRef<HTMLInputElement>(null);
 
+    const hasHideMode = Boolean(item.hideImage || item.hideCaption);
+    const targetRevealed = Boolean(item.revealed);
+    const [visualRevealed, setVisualRevealed] = useState<boolean>(targetRevealed);
+    const [flipAngle, setFlipAngle] = useState<number>(0);
+    const [flipTransition, setFlipTransition] = useState<string | undefined>(undefined);
+    const prevTargetRevealedRef = useRef<boolean>(targetRevealed);
+    const flipTimerRef = useRef<number | null>(null);
+    const rafRef = useRef<number | null>(null);
+
     useEffect(() => {
       setDraftCaption(item.caption);
     }, [item.caption]);
 
     useEffect(() => {
+      if (hasHideMode && editingCaption) {
+        setEditingCaption(false);
+      }
+    }, [hasHideMode, editingCaption]);
+
+    useEffect(() => {
+      return () => {
+        if (flipTimerRef.current !== null) window.clearTimeout(flipTimerRef.current);
+        if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
+      };
+    }, []);
+
+    // Synchronized horizontal 3D flip animation (both revealing and hiding back)
+    useEffect(() => {
+      const prev = prevTargetRevealedRef.current;
+      if (prev === targetRevealed) return;
+      prevTargetRevealedRef.current = targetRevealed;
+
+      if (!hasHideMode) {
+        setVisualRevealed(targetRevealed);
+        setFlipAngle(0);
+        setFlipTransition(undefined);
+        return;
+      }
+
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      if (prefersReducedMotion) {
+        setVisualRevealed(targetRevealed);
+        setFlipAngle(0);
+        setFlipTransition(undefined);
+        return;
+      }
+
+      if (flipTimerRef.current !== null) window.clearTimeout(flipTimerRef.current);
+      if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
+
+      const dir = targetRevealed ? 1 : -1;
+      setFlipTransition('transform 165ms cubic-bezier(0.55, 0.055, 0.675, 0.19)');
+      setFlipAngle(dir * 90);
+
+      flipTimerRef.current = window.setTimeout(() => {
+        setVisualRevealed(targetRevealed);
+        setFlipTransition('none');
+        setFlipAngle(-dir * 90);
+
+        rafRef.current = window.requestAnimationFrame(() => {
+          rafRef.current = window.requestAnimationFrame(() => {
+            setFlipTransition('transform 210ms cubic-bezier(0.215, 0.61, 0.355, 1)');
+            setFlipAngle(0);
+
+            flipTimerRef.current = window.setTimeout(() => {
+              setFlipTransition(undefined);
+              flipTimerRef.current = null;
+            }, 215);
+          });
+        });
+      }, 165);
+    }, [targetRevealed, hasHideMode]);
+
+    const isImageHidden = Boolean(item.hideImage) && !visualRevealed;
+    const isCaptionHidden = Boolean(item.hideCaption) && !visualRevealed;
+
+    const displayedThumbUrl = isImageHidden ? altThumbUrl : thumbUrl;
+    const isHiddenPlaceholder = isImageHidden && !altThumbUrl;
+    const displayedCaption = isCaptionHidden
+      ? item.altCaption ?? '???'
+      : item.caption;
+
+    useEffect(() => {
       setImgError(false);
-    }, [thumbUrl]);
+    }, [displayedThumbUrl]);
+
+    // Preload the opposite side image so flipping swaps cleanly with zero flicker
+    useEffect(() => {
+      if (!hasHideMode) return;
+      const otherUrl = isImageHidden ? thumbUrl : altThumbUrl;
+      if (otherUrl) {
+        const img = new Image();
+        img.src = otherUrl;
+      }
+    }, [hasHideMode, isImageHidden, thumbUrl, altThumbUrl]);
 
     useEffect(() => {
       if (editingCaption && inputRef.current) {
@@ -86,7 +180,7 @@ export const TierCard: React.FC<TierCardProps> = React.memo(
     const height = overrideSize ?? item.customHeight ?? appearance.defaultCardHeight;
     const showCaption =
       (item.showCaption ?? appearance.captionsEnabled) &&
-      (editingCaption || item.caption.trim().length > 0);
+      (editingCaption || displayedCaption.trim().length > 0);
     const isOverlayCaption = (appearance.captionPosition ?? 'below') === 'overlay';
 
     const commitCaption = () => {
@@ -130,7 +224,7 @@ export const TierCard: React.FC<TierCardProps> = React.memo(
           />
         ) : (
           <div className="truncate text-[11.5px] font-medium leading-tight">
-            {item.caption}
+            {displayedCaption}
           </div>
         )}
       </div>
@@ -171,7 +265,11 @@ export const TierCard: React.FC<TierCardProps> = React.memo(
         }}
         onDoubleClick={(e) => {
           e.stopPropagation();
-          setEditingCaption(true);
+          if (hasHideMode && onToggleReveal) {
+            onToggleReveal(item.id);
+          } else {
+            setEditingCaption(true);
+          }
         }}
         onContextMenu={(e) => {
           e.preventDefault();
@@ -182,14 +280,29 @@ export const TierCard: React.FC<TierCardProps> = React.memo(
         style={{
           width: `${width}px`,
           borderRadius: `${appearance.cardRadius}px`,
-          borderWidth: appearance.borderWidth > 0 ? `${Math.max(1, Math.round(appearance.borderWidth * 0.75))}px` : '0px',
+          borderWidth:
+            appearance.borderWidth > 0
+              ? `${Math.max(1, Math.round(appearance.borderWidth * 0.75))}px`
+              : '0px',
           borderColor: selected ? '#4F6BED' : appearance.borderColor,
           borderStyle: 'solid',
+          transform:
+            flipAngle !== 0 || flipTransition
+              ? `perspective(900px) rotateY(${flipAngle}deg)`
+              : undefined,
+          transition: flipTransition,
+          willChange: hasHideMode ? 'transform' : undefined,
         }}
         className={`group relative flex flex-col shrink-0 select-none overflow-hidden bg-[#0B0D11] transition-shadow duration-150 cursor-grab active:cursor-grabbing ${
-          selected ? 'ring-2 ring-[#4F6BED] ring-offset-1 ring-offset-transparent shadow-lg' : 'hover:brightness-105'
+          selected
+            ? 'ring-2 ring-[#4F6BED] ring-offset-1 ring-offset-transparent shadow-lg'
+            : 'hover:brightness-105'
         }`}
-        title={item.caption || item.fileName}
+        title={
+          hasHideMode
+            ? `${displayedCaption || item.fileName} — двойной клик для переворота`
+            : displayedCaption || item.fileName
+        }
       >
         {dropEdge === 'left' && (
           <div className="pointer-events-none absolute inset-y-0 left-0 z-20 w-1 bg-[#4F6BED]" />
@@ -203,10 +316,14 @@ export const TierCard: React.FC<TierCardProps> = React.memo(
           style={{ width: '100%', height: `${height}px` }}
           className="relative overflow-hidden bg-[#0B0D11] flex items-center justify-center shrink-0"
         >
-          {!imgError ? (
+          {isHiddenPlaceholder ? (
+            <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-[#131722] text-slate-400">
+              <EyeOff className="h-5 w-5 opacity-75" />
+            </div>
+          ) : displayedThumbUrl && !imgError ? (
             <img
-              src={thumbUrl}
-              alt={item.caption || item.fileName}
+              src={displayedThumbUrl}
+              alt={displayedCaption || item.fileName}
               loading="lazy"
               decoding="async"
               referrerPolicy="no-referrer"

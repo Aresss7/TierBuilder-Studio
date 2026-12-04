@@ -16,6 +16,7 @@ interface TierRowViewProps {
   onSelectTier: (tierId: string) => void;
   onSelectItem: (itemId: string) => void;
   onUpdateItemCaption: (itemId: string, caption: string) => void;
+  onToggleRevealItem: (itemId: string) => void;
   onResizeTierHeight: (tierId: string, height: number, commitHistory: boolean) => void;
   onContextMenuTier: (e: React.MouseEvent, tierId: string) => void;
   onContextMenuItem: (e: React.MouseEvent, itemId: string, containerId: string) => void;
@@ -49,6 +50,7 @@ export const TierRowView: React.FC<TierRowViewProps> = React.memo(
     onSelectTier,
     onSelectItem,
     onUpdateItemCaption,
+    onToggleRevealItem,
     onResizeTierHeight,
     onContextMenuTier,
     onContextMenuItem,
@@ -228,10 +230,14 @@ export const TierRowView: React.FC<TierRowViewProps> = React.memo(
                 containerId={tier.id}
                 index={cardIndex}
                 thumbUrl={getThumbUrl(projectId, item.assetId)}
+                altThumbUrl={
+                  item.altAssetId ? getThumbUrl(projectId, item.altAssetId) : undefined
+                }
                 appearance={appearance}
                 selected={selectedItemId === item.id}
                 onSelect={onSelectItem}
                 onUpdateCaption={onUpdateItemCaption}
+                onToggleReveal={onToggleRevealItem}
                 onContextMenu={onContextMenuItem}
                 onDragStartItem={onDragStartItem}
                 onDragEndItem={onDragEndItem}

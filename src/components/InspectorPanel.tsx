@@ -1,8 +1,11 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   ArrowDown,
   ArrowUp,
   Eraser,
+  Eye,
+  EyeOff,
+  ImagePlus,
   RotateCcw,
   Trash2,
   Undo2,
@@ -38,6 +41,10 @@ interface InspectorPanelProps {
     patch: Partial<Omit<TierItem, 'id' | 'assetId'>>,
     coalesceKey?: string
   ) => void;
+  getThumbUrl: (projectId: string, assetId: string) => string;
+  onUploadAltImage: (itemId: string, file: File) => Promise<void> | void;
+  onClearAltImage: (itemId: string) => void;
+  onToggleRevealItem: (itemId: string) => void;
   onMoveItemToContainer: (itemId: string, targetContainer: string) => void;
   onDeleteItem: (itemId: string) => void;
 }
@@ -101,9 +108,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onClearTier,
   onRequestDeleteTier,
   onUpdateItem,
+  getThumbUrl,
+  onUploadAltImage,
+  onClearAltImage,
+  onToggleRevealItem,
   onMoveItemToContainer,
   onDeleteItem,
 }) => {
+  const altFileInputRef = useRef<HTMLInputElement>(null);
   const { appearance } = project;
   const selectedTier =
     selection.type === 'tier'
@@ -660,6 +672,166 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   })}
                 </div>
               </div>
+            </div>
+
+            <div className="h-px bg-slate-200 dark:bg-[#272B36]" />
+
+            {/* Hide & Alternative Image / Text */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  Скрытие и замена
+                </h4>
+                {(selectedItem.hideImage || selectedItem.hideCaption) && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleRevealItem(selectedItem.id)}
+                    className="flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-medium text-[#4F6BED] hover:bg-[#4F6BED]/10 transition-colors"
+                  >
+                    {selectedItem.revealed ? (
+                      <>
+                        <EyeOff className="h-3 w-3" />
+                        <span>Скрыть</span>
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="h-3 w-3" />
+                        <span>Раскрыть</span>
+                      </>
+                    )}
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-slate-600 dark:text-slate-300">
+                  Скрыть изображение
+                </span>
+                <label className="relative inline-flex cursor-pointer items-center">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(selectedItem.hideImage)}
+                    onChange={(e) => {
+                      const nextHideImage = e.target.checked;
+                      onUpdateItem(selectedItem.id, {
+                        hideImage: nextHideImage,
+                        revealed:
+                          nextHideImage || selectedItem.hideCaption ? false : undefined,
+                      });
+                    }}
+                    className="peer sr-only"
+                  />
+                  <div className="h-5 w-9 rounded-full bg-slate-300 dark:bg-[#272B36] peer-checked:bg-[#4F6BED] after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-4" />
+                </label>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-slate-600 dark:text-slate-300">
+                  Скрыть текст
+                </span>
+                <label className="relative inline-flex cursor-pointer items-center">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(selectedItem.hideCaption)}
+                    onChange={(e) => {
+                      const nextHideCaption = e.target.checked;
+                      onUpdateItem(selectedItem.id, {
+                        hideCaption: nextHideCaption,
+                        revealed:
+                          selectedItem.hideImage || nextHideCaption ? false : undefined,
+                        ...(nextHideCaption && selectedItem.altCaption === undefined
+                          ? { altCaption: '???' }
+                          : {}),
+                      });
+                    }}
+                    className="peer sr-only"
+                  />
+                  <div className="h-5 w-9 rounded-full bg-slate-300 dark:bg-[#272B36] peer-checked:bg-[#4F6BED] after:absolute after:left-0.5 after:top-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-4" />
+                </label>
+              </div>
+
+              <div>
+                <span className="block text-xs text-slate-600 dark:text-slate-300 mb-1.5">
+                  Альтернативное изображение
+                </span>
+                <input
+                  ref={altFileInputRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) {
+                      void onUploadAltImage(selectedItem.id, file);
+                      e.target.value = '';
+                    }
+                  }}
+                />
+                {selectedItem.altAssetId ? (
+                  <div className="flex items-center gap-2 rounded-lg border border-slate-200 dark:border-[#272B36] bg-slate-50 dark:bg-[#0F1115] p-1.5">
+                    <img
+                      src={getThumbUrl(project.id, selectedItem.altAssetId)}
+                      alt={selectedItem.altFileName || 'Альт. фото'}
+                      className="h-9 w-9 shrink-0 rounded object-cover bg-[#0B0D11]"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[11px] font-medium text-slate-700 dark:text-slate-200">
+                        {selectedItem.altFileName || 'Альтернативное фото'}
+                      </div>
+                      <div className="mt-0.5 flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => altFileInputRef.current?.click()}
+                          className="text-[11px] text-[#4F6BED] hover:underline"
+                        >
+                          Заменить
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onClearAltImage(selectedItem.id)}
+                          className="text-[11px] text-red-500 hover:underline"
+                        >
+                          Убрать
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => altFileInputRef.current?.click()}
+                    className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-slate-300 dark:border-[#2E3442] px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:border-[#4F6BED] hover:text-slate-900 dark:hover:text-slate-100 transition-colors"
+                  >
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    <span>Выбрать альт. картинку</span>
+                  </button>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs text-slate-600 dark:text-slate-300 mb-1">
+                  Альтернативный текст
+                </label>
+                <input
+                  type="text"
+                  value={selectedItem.altCaption ?? ''}
+                  onChange={(e) =>
+                    onUpdateItem(
+                      selectedItem.id,
+                      { altCaption: e.target.value },
+                      `item:altcap:${selectedItem.id}`
+                    )
+                  }
+                  placeholder="Например: ???"
+                  className="w-full rounded-lg border border-slate-200 dark:border-[#272B36] bg-slate-50 dark:bg-[#0F1115] px-2.5 py-1.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#4F6BED]"
+                />
+              </div>
+
+              {(selectedItem.hideImage || selectedItem.hideCaption) && (
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Двойной клик по карточке с анимацией переворота переключает скрытые части.
+                </p>
+              )}
             </div>
 
             <div className="h-px bg-slate-200 dark:bg-[#272B36]" />

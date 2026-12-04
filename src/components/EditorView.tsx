@@ -7,6 +7,8 @@ import {
   Check,
   Download,
   Eraser,
+  Eye,
+  EyeOff,
   FileArchive,
   FileJson,
   Loader2,
@@ -480,6 +482,66 @@ export const EditorView: React.FC<EditorViewProps> = ({
     [bridge]
   );
 
+  const handleToggleRevealItem = useCallback(
+    (itemId: string) => {
+      const target = latestProjectRef.current.items[itemId];
+      if (!target || (!target.hideImage && !target.hideCaption)) return;
+      dispatchAction({
+        type: 'UPDATE_ITEM',
+        itemId,
+        patch: { revealed: !target.revealed },
+      });
+    },
+    [dispatchAction]
+  );
+
+  const handleUploadAltImage = useCallback(
+    async (itemId: string, file: File) => {
+      if (!isSupportedImageFile(file)) {
+        onNotify('Выберите файл изображения (PNG, JPEG, WebP, GIF)');
+        return;
+      }
+      try {
+        const processed = await processImageFile(file);
+        const assetId = createUid('ast');
+        await bridge.saveAsset(
+          project.id,
+          assetId,
+          processed.mimeType,
+          processed.originalBytes,
+          processed.thumbnailBytes,
+          processed.thumbnailMimeType
+        );
+        dispatchAction({
+          type: 'SET_ITEM_ALT_ASSET',
+          itemId,
+          asset: {
+            assetId,
+            mimeType: processed.mimeType,
+            fileName: processed.fileName,
+            width: processed.width,
+            height: processed.height,
+          },
+        });
+        onNotify('Альтернативное изображение сохранено');
+      } catch {
+        onNotify('Не удалось загрузить альтернативное изображение');
+      }
+    },
+    [bridge, dispatchAction, onNotify, project.id]
+  );
+
+  const handleClearAltImage = useCallback(
+    (itemId: string) => {
+      dispatchAction({
+        type: 'SET_ITEM_ALT_ASSET',
+        itemId,
+        asset: null,
+      });
+    },
+    [dispatchAction]
+  );
+
   const handleContextMenuTier = useCallback(
     (e: React.MouseEvent, tierId: string) => {
       const tier = project.tiers.find((t) => t.id === tierId);
@@ -572,6 +634,9 @@ export const EditorView: React.FC<EditorViewProps> = ({
         });
       }
 
+      const item = project.items[itemId];
+      const hasHideMode = Boolean(item?.hideImage || item?.hideCaption);
+
       setContextMenu({
         x: e.clientX,
         y: e.clientY,
@@ -585,13 +650,29 @@ export const EditorView: React.FC<EditorViewProps> = ({
               setInspectorOpen(true);
             },
           },
+          ...(hasHideMode
+            ? [
+                {
+                  id: 'toggle_reveal',
+                  label: item?.revealed
+                    ? 'Скрыть (альт. вид)'
+                    : 'Показать оригинал',
+                  icon: item?.revealed ? (
+                    <EyeOff className="h-3.5 w-3.5" />
+                  ) : (
+                    <Eye className="h-3.5 w-3.5" />
+                  ),
+                  onSelect: () => handleToggleRevealItem(itemId),
+                },
+              ]
+            : []),
           ...moveItems,
           {
             id: 'delete_item',
             label: 'Удалить изображение',
             icon: <Trash2 className="h-3.5 w-3.5" />,
             danger: true,
-            dividerBefore: moveItems.length > 0,
+            dividerBefore: moveItems.length > 0 || hasHideMode,
             onSelect: () => {
               dispatchAction({ type: 'DELETE_ITEM', itemId });
               if (selection.type === 'item' && selection.itemId === itemId) {
@@ -602,7 +683,14 @@ export const EditorView: React.FC<EditorViewProps> = ({
         ],
       });
     },
-    [dispatchAction, project.tiers, project.unrankedIds.length, selection]
+    [
+      dispatchAction,
+      handleToggleRevealItem,
+      project.items,
+      project.tiers,
+      project.unrankedIds.length,
+      selection,
+    ]
   );
 
   const handleBackClick = async () => {
@@ -844,6 +932,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
                         patch: { caption },
                       })
                     }
+                    onToggleRevealItem={handleToggleRevealItem}
                     onResizeTierHeight={(tierId, height, commitHistory) =>
                       dispatchAction(
                         {
@@ -906,6 +995,7 @@ export const EditorView: React.FC<EditorViewProps> = ({
             onUpdateItemCaption={(itemId, caption) =>
               dispatchAction({ type: 'UPDATE_ITEM', itemId, patch: { caption } })
             }
+            onToggleRevealItem={handleToggleRevealItem}
             onContextMenuItem={handleContextMenuItem}
             onDragStartItem={handleDragStartItem}
             onDragEndItem={handleDragEndItem}
@@ -951,6 +1041,10 @@ export const EditorView: React.FC<EditorViewProps> = ({
                 { coalesceKey }
               )
             }
+            getThumbUrl={getThumbUrl}
+            onUploadAltImage={handleUploadAltImage}
+            onClearAltImage={handleClearAltImage}
+            onToggleRevealItem={handleToggleRevealItem}
             onMoveItemToContainer={(itemId, targetContainer) => {
               const source = project.unrankedIds.includes(itemId)
                 ? 'unranked'

@@ -39,6 +39,12 @@ export interface TierItem {
   showCaption?: boolean; // undefined = inherit appearance.captionsEnabled
   customWidth?: number;
   customHeight?: number;
+  altAssetId?: string;
+  altFileName?: string;
+  altCaption?: string;
+  hideImage?: boolean;
+  hideCaption?: boolean;
+  revealed?: boolean;
 }
 
 export interface AssetMeta {

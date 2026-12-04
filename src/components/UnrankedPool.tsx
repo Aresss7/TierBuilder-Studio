@@ -17,6 +17,7 @@ interface UnrankedPoolProps {
   onUploadFiles: (files: FileList) => void;
   onSelectItem: (itemId: string) => void;
   onUpdateItemCaption: (itemId: string, caption: string) => void;
+  onToggleRevealItem: (itemId: string) => void;
   onContextMenuItem: (e: React.MouseEvent, itemId: string, containerId: string) => void;
   onDragStartItem: (
     e: React.DragEvent,
@@ -45,6 +46,7 @@ export const UnrankedPool: React.FC<UnrankedPoolProps> = ({
   onUploadFiles,
   onSelectItem,
   onUpdateItemCaption,
+  onToggleRevealItem,
   onContextMenuItem,
   onDragStartItem,
   onDragEndItem,
@@ -174,11 +176,17 @@ export const UnrankedPool: React.FC<UnrankedPoolProps> = ({
                     containerId="unranked"
                     index={index}
                     thumbUrl={getThumbUrl(projectId, item.assetId)}
+                    altThumbUrl={
+                      item.altAssetId
+                        ? getThumbUrl(projectId, item.altAssetId)
+                        : undefined
+                    }
                     appearance={appearance}
                     selected={selectedItemId === item.id}
                     overrideSize={poolThumbSize}
                     onSelect={onSelectItem}
                     onUpdateCaption={onUpdateItemCaption}
+                    onToggleReveal={onToggleRevealItem}
                     onContextMenu={onContextMenuItem}
                     onDragStartItem={onDragStartItem}
                     onDragEndItem={onDragEndItem}

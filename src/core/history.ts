@@ -32,6 +32,7 @@ export type ProjectAction =
       targetIndex: number;
     }
   | { type: 'UPDATE_ITEM'; itemId: string; patch: Partial<Omit<TierItem, 'id' | 'assetId'>> }
+  | { type: 'SET_ITEM_ALT_ASSET'; itemId: string; asset: AssetMeta | null }
   | { type: 'DELETE_ITEM'; itemId: string }
   | { type: 'RESET_ALL_TO_UNRANKED' }
   | { type: 'RESET_ALL_CUSTOM_SIZES' }
@@ -293,6 +294,32 @@ export function applyProjectAction(state: TierProject, action: ProjectAction): T
             ...existing,
             ...action.patch,
           },
+        },
+        updatedAt: now,
+      };
+    }
+
+    case 'SET_ITEM_ALT_ASSET': {
+      const existing = state.items[action.itemId];
+      if (!existing) return state;
+      const nextAssets = { ...state.assets };
+      if (action.asset) {
+        nextAssets[action.asset.assetId] = action.asset;
+      }
+      const nextItem: TierItem = { ...existing };
+      if (action.asset) {
+        nextItem.altAssetId = action.asset.assetId;
+        nextItem.altFileName = action.asset.fileName;
+      } else {
+        delete nextItem.altAssetId;
+        delete nextItem.altFileName;
+      }
+      return {
+        ...state,
+        assets: nextAssets,
+        items: {
+          ...state.items,
+          [action.itemId]: nextItem,
         },
         updatedAt: now,
       };
